@@ -1,28 +1,11 @@
 """
-Error Center and Guardrail Webhook Router.
+Error Center Router.
 """
 
-from datetime import datetime, timezone
-from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
 from backend.app.core.security import require_roles
 
-router = APIRouter(tags=["Error Center & Guardrails"])
-
-
-class ErrorWebhookPayload(BaseModel):
-    workflow: str
-    job_id: str
-    correlation_id: str
-    failed_step: str
-    category: str
-    redacted_message: str
-    retry_count: int = 0
-    next_retry_at: Optional[str] = None
-    owner: str = "automation"
-    replay_eligible: bool = True
-    payload_snapshot: Optional[dict] = None
+router = APIRouter(tags=["Error Center"])
 
 
 SAMPLE_ERRORS = [
@@ -42,22 +25,6 @@ SAMPLE_ERRORS = [
         "status": "open"
     }
 ]
-
-
-@router.post("/guardrails/error-webhook")
-def record_automation_error(payload: ErrorWebhookPayload):
-    """Ingests error occurrences from n8n and scraper workers."""
-    replay_eligible = payload.replay_eligible
-    # Send timeouts and provider rejections cannot be replayed blindly
-    if payload.category in ["send_timeout", "permanent_provider_rejection"]:
-        replay_eligible = False
-
-    error_record = payload.model_dump()
-    error_record["id"] = f"err_{len(SAMPLE_ERRORS) + 1:03d}"
-    error_record["replay_eligible"] = replay_eligible
-    error_record["status"] = "open"
-    SAMPLE_ERRORS.append(error_record)
-    return {"status": "recorded", "error_id": error_record["id"]}
 
 
 @router.get("/error_center")
