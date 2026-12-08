@@ -181,3 +181,12 @@ The endpoint supports these optional query parameters:
 - User-provided filter values are passed through parameterized SQL queries.
 - Sort column names and directions are selected only from predefined allowlists.
 - Never interpolate raw user input into SQL statements.
+
+## Error Webhook & Storage (BE-52)
+
+- **File:** `backend/app/api/v1/guardrails.py`
+- **Endpoint:** `POST /api/v1/guardrails/error-webhook`
+- Redacts secrets, database connection credentials, tokens, emails, and phone numbers from messages, stack traces, and payload snapshots before writing to `automation_errors` using parameterised SQL.
+- Classifies failures into the 9 canonical categories (`temporary_network`, `rate_limit`, `invalid_input`, `expired_credential`, `credit_exhaustion`, `source_layout_changed`, `ai_output_invalid`, `send_timeout`, `permanent_provider_rejection`).
+- Automatically marks `replay_eligible = false` for `send_timeout` and `permanent_provider_rejection` (`provider_rejection` alias supported).
+- **Tests:** Run `python -m pytest backend/tests/test_guardrails.py -v`.

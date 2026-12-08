@@ -329,7 +329,44 @@ def test_researcher_cannot_add_suppression(
 
 # ---------------- ERROR CENTER ----------------
 
-def test_error_webhook_records_error(client, isolated_api_state):
+def test_error_webhook_records_error(client, isolated_api_state, monkeypatch):
+    from contextlib import contextmanager
+    from uuid import uuid4
+
+    inserted = []
+
+    class FakeCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql, params=()):
+            self._row = None
+            if "INSERT INTO AUTOMATION_ERRORS" in " ".join(sql.split()).upper():
+                inserted.append(params)
+                self._row = {
+                    "id": uuid4(),
+                    "category": params[3],
+                    "replay_eligible": params[8],
+                    "status": "open",
+                    "created_at": "2026-10-16T14:30:00Z",
+                }
+
+        def fetchone(self):
+            return self._row
+
+    class FakeConn:
+        def cursor(self, row_factory=None):
+            return FakeCursor()
+
+    @contextmanager
+    def fake_transaction():
+        yield FakeConn()
+
+    monkeypatch.setattr("backend.app.api.v1.guardrails.transaction", fake_transaction)
+
     response = client.post(
         "/api/v1/guardrails/error-webhook",
         json={
@@ -345,11 +382,49 @@ def test_error_webhook_records_error(client, isolated_api_state):
     assert response.status_code == 200
     assert response.json()["status"] == "recorded"
     assert response.json()["error_id"]
+    assert len(inserted) == 1
 
 
 def test_error_webhook_disables_replay_for_send_timeout(
-    client, isolated_api_state
+    client, isolated_api_state, monkeypatch
 ):
+    from contextlib import contextmanager
+    from uuid import uuid4
+
+    inserted = []
+
+    class FakeCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql, params=()):
+            self._row = None
+            if "INSERT INTO AUTOMATION_ERRORS" in " ".join(sql.split()).upper():
+                inserted.append(params)
+                self._row = {
+                    "id": uuid4(),
+                    "category": params[3],
+                    "replay_eligible": params[8],
+                    "status": "open",
+                    "created_at": "2026-10-16T14:30:00Z",
+                }
+
+        def fetchone(self):
+            return self._row
+
+    class FakeConn:
+        def cursor(self, row_factory=None):
+            return FakeCursor()
+
+    @contextmanager
+    def fake_transaction():
+        yield FakeConn()
+
+    monkeypatch.setattr("backend.app.api.v1.guardrails.transaction", fake_transaction)
+
     response = client.post(
         "/api/v1/guardrails/error-webhook",
         json={
@@ -364,10 +439,8 @@ def test_error_webhook_disables_replay_for_send_timeout(
     )
 
     assert response.status_code == 200
-
-    from backend.app.api.v1.error_center import SAMPLE_ERRORS
-    created = SAMPLE_ERRORS[-1]
-    assert created["replay_eligible"] is False
+    assert response.json()["replay_eligible"] is False
+    assert inserted[0][8] is False
 
 
 def test_list_errors_requires_developer_or_admin(
@@ -405,23 +478,23 @@ def test_replay_ineligible_error_returns_409(
 ):
     authenticated_user(ADMIN)
 
-    client.post(
-        "/api/v1/guardrails/error-webhook",
-        json={
+    from backend.app.api.v1.error_center import SAMPLE_ERRORS
+    SAMPLE_ERRORS.append(
+        {
+            "id": "err_send_timeout_test",
             "workflow": "test_workflow",
             "job_id": "test_job",
             "correlation_id": "test-correlation",
             "failed_step": "send",
             "category": "send_timeout",
             "redacted_message": "Send timed out",
-        },
+            "replay_eligible": False,
+            "status": "open",
+        }
     )
 
-    from backend.app.api.v1.error_center import SAMPLE_ERRORS
-    error_id = SAMPLE_ERRORS[-1]["id"]
-
     response = client.post(
-        f"/api/v1/error_center/{error_id}/replay"
+        "/api/v1/error_center/err_send_timeout_test/replay"
     )
 
     assert response.status_code == 409
