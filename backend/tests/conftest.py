@@ -68,3 +68,23 @@ def isolated_api_state():
         yield
     finally:
         SAMPLE_ERRORS[:] = original_errors
+
+
+@pytest.fixture
+def empty_test_database():
+    """
+    Provides an empty, isolated in-memory database for module unit tests.
+
+    The backend suite uses repository and service fakes instead of requiring a
+    live PostgreSQL server.  This fixture makes that isolation explicit and
+    prevents tests from accidentally depending on persistent state.
+    """
+    return {
+        "opportunities": {},
+        "leads": {},
+        "contacts": {},
+        "campaigns": {},
+        "outreach_messages": {},
+        "suppressions": {},
+        "events": {},
+    }
