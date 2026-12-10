@@ -131,11 +131,17 @@ async def verified_callback_body(
     bytes, so we must not re-serialise parsed JSON) and verifies it.
     """
     raw_body = await request.body()
+    secret = get_settings().PROVIDER_WEBHOOK_SECRET
+    if not secret:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Provider webhook secret is not configured",
+        )
     verify_signature_and_timestamp(
         raw_body,
         x_provider_signature,
         x_provider_timestamp,
-        get_settings().PROVIDER_WEBHOOK_SECRET,
+        secret,
     )
     return raw_body
 
