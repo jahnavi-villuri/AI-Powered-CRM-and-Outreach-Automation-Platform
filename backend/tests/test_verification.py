@@ -11,6 +11,9 @@ from backend.app.services.verification_service import (
     verify_lead_contact_email,
 )
 
+from backend.app.main import app
+from backend.app.core.security import get_current_user
+
 
 @patch("backend.app.services.verification_service.get_lead_by_id")
 def test_raises_error_when_lead_not_found(mock_get_lead):
@@ -144,9 +147,6 @@ def test_invalid_provider_result_is_saved_as_unknown(
         "email-method-2",
     )
 
-from backend.app.main import app
-from backend.app.core.security import get_current_user
-
 
 def test_verify_endpoint_success(client):
     app.dependency_overrides[get_current_user] = lambda: {
@@ -188,7 +188,9 @@ def test_verify_endpoint_returns_404_for_missing_lead(client):
             response = client.post("/api/v1/leads/missing-lead/verify")
 
         assert response.status_code == 404
+
         data = response.json()
+
         assert data["status"] == 404
         assert data["code"] == "RESOURCE_NOT_FOUND"
         assert data["message"] == "Lead not found."

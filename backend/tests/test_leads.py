@@ -1,4 +1,3 @@
-
 import pytest
 from unittest.mock import patch
 
@@ -158,9 +157,10 @@ def test_get_missing_lead_returns_standard_404(client):
 
     assert response.status_code == 404
 
+    # API contract returns status, code and message at the top level.
     data = response.json()
 
     assert data["status"] == 404
     assert data["code"] == "RESOURCE_NOT_FOUND"
-    assert "message" in data
+    assert data["message"] == "The requested resource was not found."
     assert "correlation_id" in data

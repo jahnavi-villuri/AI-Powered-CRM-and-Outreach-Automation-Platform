@@ -1,4 +1,3 @@
-
 """
 FastAPI Main Application Entrypoint.
 Initializes middleware, routers, and centralized error handling.
@@ -9,12 +8,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.app.core.config import get_settings
 from backend.app.core.logging import CorrelationIdMiddleware, setup_logging
+
 from backend.app.api.v1.health import router as health_router
 from backend.app.api.v1.auth import router as auth_router
 from backend.app.api.v1.leads import router as leads_router
@@ -22,6 +22,7 @@ from backend.app.api.v1.lead_status import router as lead_status_router
 from backend.app.api.v1.enrichment import router as enrichment_router
 from backend.app.api.v1.verification import router as verification_router
 from backend.app.api.v1.campaigns import router as campaigns_router
+from backend.app.api.v1.drafts import router as drafts_router
 from backend.app.api.v1.approvals import router as approvals_router
 from backend.app.api.v1.suppression import router as suppression_router
 from backend.app.api.v1.webhooks import router as webhooks_router
@@ -38,6 +39,7 @@ def error_response(
     correlation_id: str | None,
 ):
     """Create a standard API error response with correlation ID header."""
+
     body = {
         "status": status_code,
         "code": code,
@@ -45,6 +47,7 @@ def error_response(
     }
 
     headers = {}
+
     if correlation_id:
         body["correlation_id"] = correlation_id
         headers["X-Correlation-ID"] = correlation_id
@@ -58,6 +61,8 @@ def error_response(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Manage application startup and shutdown."""
+
     setup_logging()
     yield
 
@@ -67,7 +72,10 @@ def create_application() -> FastAPI:
 
     app = FastAPI(
         title="AI-Powered Lead Intelligence, CRM & Outreach Automation API",
-        description="Unified backend platform orchestrating CRM pipeline, AI drafts, and controlled outreach.",
+        description=(
+            "Unified backend platform orchestrating CRM pipeline, "
+            "AI drafts, and controlled outreach."
+        ),
         version=settings.APP_VERSION,
         lifespan=lifespan,
     )
@@ -77,7 +85,8 @@ def create_application() -> FastAPI:
         request: Request,
         exc: RequestValidationError,
     ):
-        """Return a safe, consistent response for invalid request data."""
+        """Return a safe response for invalid request data."""
+
         return error_response(
             status_code=422,
             code="VALIDATION_ERROR",
@@ -91,7 +100,12 @@ def create_application() -> FastAPI:
         exc: StarletteHTTPException,
     ):
         """Convert HTTP errors into safe, standard API error responses."""
-        correlation_id = getattr(request.state, "correlation_id", None)
+
+        correlation_id = getattr(
+            request.state,
+            "correlation_id",
+            None,
+        )
 
         code_by_status = {
             400: "BAD_REQUEST",
@@ -129,7 +143,10 @@ def create_application() -> FastAPI:
 
         return error_response(
             status_code=exc.status_code,
-            code=code_by_status.get(exc.status_code, "HTTP_ERROR"),
+            code=code_by_status.get(
+                exc.status_code,
+                "HTTP_ERROR",
+            ),
             message=message,
             correlation_id=correlation_id,
         )
@@ -139,8 +156,13 @@ def create_application() -> FastAPI:
         request: Request,
         exc: Exception,
     ):
-        """Log unexpected errors internally without exposing technical details."""
-        correlation_id = getattr(request.state, "correlation_id", None)
+        """Log unexpected errors without exposing technical details."""
+
+        correlation_id = getattr(
+            request.state,
+            "correlation_id",
+            None,
+        )
 
         logger.exception(
             "Unexpected application error",
@@ -150,7 +172,10 @@ def create_application() -> FastAPI:
         return error_response(
             status_code=500,
             code="INTERNAL_SERVER_ERROR",
-            message="An unexpected server error occurred. Please try again later.",
+            message=(
+                "An unexpected server error occurred. "
+                "Please try again later."
+            ),
             correlation_id=correlation_id,
         )
 
@@ -174,6 +199,10 @@ def create_application() -> FastAPI:
     app.include_router(enrichment_router, prefix=api_v1_prefix)
     app.include_router(verification_router, prefix=api_v1_prefix)
     app.include_router(campaigns_router, prefix=api_v1_prefix)
+
+    # FE-22 Draft API
+    app.include_router(drafts_router, prefix=api_v1_prefix)
+
     app.include_router(approvals_router, prefix=api_v1_prefix)
     app.include_router(suppression_router, prefix=api_v1_prefix)
     app.include_router(webhooks_router, prefix=api_v1_prefix)

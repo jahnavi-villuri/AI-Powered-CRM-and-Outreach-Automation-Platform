@@ -165,6 +165,7 @@ paths:
           required: true
           schema:
             type: string
+            format: uuid
       requestBody:
         content:
           application/json:
@@ -277,21 +278,83 @@ paths:
               properties:
                 opportunity_id:
                   type: string
+                  format: uuid
                 recipient_contact_method_id:
                   type: string
+                  format: uuid
                 tone:
                   type: string
                   enum: [hr, tpo, startup_founder]
                   default: hr
       responses:
         '200':
-          description: Generated draft
+          description: Generated and persisted draft
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DraftResponse'
+                $ref: '#/components/schemas/PersistedDraftResponse'
         '409':
           description: Lead is not eligible (score < 80 or suppressed).
+
+  /drafts/{draft_id}:
+    get:
+      summary: Retrieve a persisted AI draft
+      security:
+        - BearerAuth: []
+      operationId: getDraft
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Persisted draft and any saved human edits
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersistedDraftResponse'
+        '404':
+          description: Draft not found
+    patch:
+      summary: Save human edits to a persisted draft
+      security:
+        - BearerAuth: []
+      operationId: updateDraft
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [subject, body]
+              properties:
+                subject:
+                  type: string
+                  minLength: 1
+                  maxLength: 80
+                body:
+                  type: string
+                  minLength: 1
+      responses:
+        '200':
+          description: Updated persisted draft
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersistedDraftResponse'
+        '404':
+          description: Draft not found
 
   /approvals:
     post:
@@ -700,6 +763,46 @@ components:
             type: string
         confidence_note:
           type: string
+
+    PersistedDraftResponse:
+      type: object
+      required: [draft_id, model, prompt_version, input_refs, ai_output, status]
+      properties:
+        draft_id:
+          type: string
+          format: uuid
+        campaign_id:
+          type: string
+          format: uuid
+        opportunity_id:
+          type: string
+          format: uuid
+        recipient_contact_method_id:
+          type: string
+          format: uuid
+        model:
+          type: string
+        prompt_version:
+          type: string
+        input_refs:
+          type: object
+        ai_output:
+          $ref: '#/components/schemas/AIDraftOutput'
+        edited_subject:
+          type: string
+          nullable: true
+        edited_body:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [generated, needs_review, approved, rejected, sent]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
 
     ApprovalResponse:
       type: object

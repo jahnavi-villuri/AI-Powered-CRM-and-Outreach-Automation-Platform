@@ -1,9 +1,10 @@
-import React, { useMemo, useRef, useState } from 'react'
+﻿import React, { useMemo, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Badge } from '../../components/ui/Badge'
 import { Spinner, ErrorBanner } from '../../components/feedback/Spinner'
-import { apiClient } from '../../api/client'
+import { createDraft } from '../../api/drafts'
 import { diffWords } from './draftDiff'
+
 
 /**
  * AI Draft Review & Editor Screen (FE-22).
@@ -16,8 +17,8 @@ import { diffWords } from './draftDiff'
  * Contract: `DraftResponse` in contracts/openapi.yaml
  *   { draft_id, model, prompt_version, ai_output: AIDraftOutput }
  *
- * Props (all optional, so the screen also works standalone against demo data):
- *  - draft:          DraftResponse. Falls back to the demo draft.
+ * Props:
+ *  - draft:          DraftResponse loaded from the backend or explicit mock fallback.
  *  - opportunity:    { role, company, recruiter_name }
  *  - facts:          [{ fact_id, label, value }]  verified input facts
  *  - campaignId, opportunityId, recipientContactMethodId, tone:
@@ -30,47 +31,6 @@ import { diffWords } from './draftDiff'
  */
 
 const SUBJECT_MAX = 80
-
-/* ------------------------------------------------------------------ */
-/* Demo data (offline development, mirrors contracts/ai-schemas)       */
-/* ------------------------------------------------------------------ */
-
-const DEMO_OPPORTUNITY = {
-  role: 'Junior Backend Developer (0-2 years)',
-  company: 'Acme Technologies Pvt. Ltd.',
-  recruiter_name: 'Priya Sharma'
-}
-
-const DEMO_FACTS = [
-  { fact_id: 'F-101', label: 'Role', value: 'Junior Backend Developer (0-2 years)' },
-  { fact_id: 'F-102', label: 'Company', value: 'Acme Technologies Pvt. Ltd.' },
-  { fact_id: 'F-103', label: 'Recruiter name', value: 'Priya Sharma' },
-  { fact_id: 'F-104', label: 'Location', value: 'Noida, India (hybrid)' },
-  { fact_id: 'F-105', label: 'Source', value: 'Internshala, posted 2 days ago' }
-]
-
-const DEMO_DRAFT = {
-  draft_id: 'draft-demo-001',
-  model: 'gemini-1.5-flash',
-  prompt_version: 'email_draft_v1',
-  ai_output: {
-    subject: 'Interested in the Junior Backend Developer role at Acme',
-    body:
-      'Hi Priya,\n\nI came across the Junior Backend Developer opening at Acme Technologies, posted on Internshala two days ago, and wanted to reach out directly. The role is based in Noida with a hybrid setup, which suits me well.\n\nI am a recent graduate looking for an opportunity to grow as a backend engineer, and I would value the chance to discuss how I could contribute to your team.\n\nWould you be open to a short call this week?\n\nBest regards,\nSumit\n\nIf you would prefer not to receive further emails, reply with "unsubscribe".',
-    personalization_summary:
-      'References the specific role, company, location and source so the message reads as relevant to the recruiter.',
-    claims_used: [
-      { fact_id: 'F-101', claim: 'Acme is hiring a Junior Backend Developer.' },
-      { fact_id: 'F-104', claim: 'The role is based in Noida with a hybrid setup.' },
-      { fact_id: 'F-105', claim: 'The opening was posted on Internshala two days ago.' }
-    ],
-    missing_information_warnings: [
-      'Salary / stipend was not present in the verified facts and is not mentioned.',
-      'Specific tech stack was not present in the verified facts and is not mentioned.'
-    ],
-    confidence_note: 'High alignment: every factual claim maps to a verified input fact.'
-  }
-}
 
 /* ------------------------------------------------------------------ */
 /* Word-level diff (no external library: package.json is lead-only)    */
@@ -191,10 +151,10 @@ function FactRow({ fact }) {
 /* ------------------------------------------------------------------ */
 
 export function DraftEditor({
-  draft: initialDraft = DEMO_DRAFT,
+  draft: initialDraft,
   initialEdits,
-  opportunity = DEMO_OPPORTUNITY,
-  facts = DEMO_FACTS,
+  opportunity = { role: '', company: '', recruiter_name: '' },
+  facts = [],
   campaignId,
   opportunityId,
   recipientContactMethodId,
@@ -215,9 +175,9 @@ export function DraftEditor({
   const [view, setView] = useState('edit') // 'edit' | 'diff'
   const [confirmRegenerate, setConfirmRegenerate] = useState(false)
   const [isRegenerating, setIsRegenerating] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState(null)
   const [statusMessage, setStatusMessage] = useState('')
-  const regenerateCount = useRef(0)
 
   const ai = draft.ai_output
   const original = { subject: ai.subject, body: ai.body }
@@ -261,6 +221,7 @@ export function DraftEditor({
   if (subjectTooLong) approvalBlockers.push(`subject is over ${SUBJECT_MAX} characters`)
   if (subjectEmpty || bodyEmpty) approvalBlockers.push('subject and body must not be empty')
   if (isRegenerating) approvalBlockers.push('draft is regenerating')
+  if (isSaving) approvalBlockers.push('draft edits are being saved')
   const canContinue = approvalBlockers.length === 0
 
   function applyDraft(next) {
@@ -272,15 +233,22 @@ export function DraftEditor({
     setView('edit')
   }
 
-  function handleSave() {
-    if (!canSave) return
+  async function handleSave() {
+    if (!canSave || isSaving || isRegenerating) return
+    if (typeof onSave !== 'function') {
+      setError('Draft saving is not configured. Please open this editor from the campaign workflow.')
+      return
+    }
+    setIsSaving(true)
+    setError(null)
     try {
-      onSave?.({ draft_id: draft.draft_id, subject, body })
+      await onSave({ draft_id: draft.draft_id, subject, body })
       setSaved({ subject, body })
-      setStatusMessage('Edits saved.')
-      setError(null)
+      setStatusMessage('Edits saved to the backend.')
     } catch (err) {
       setError(err?.message || 'Could not save your edits. Please try again.')
+    } finally {
+      setIsSaving(false)
     }
   }
 
@@ -294,29 +262,9 @@ export function DraftEditor({
       if (onRegenerate) {
         next = await onRegenerate()
       } else if (campaignId && opportunityId && recipientContactMethodId) {
-        next = await apiClient(`/campaigns/${encodeURIComponent(campaignId)}/drafts`, {
-          method: 'POST',
-          body: JSON.stringify({
-            opportunity_id: opportunityId,
-            recipient_contact_method_id: recipientContactMethodId,
-            tone
-          })
-        })
+        next = await createDraft({ campaignId, opportunityId, recipientContactMethodId, tone })
       } else {
-        // Offline demo mode: no backend wired, produce a visibly new version.
-        regenerateCount.current += 1
-        next = {
-          ...DEMO_DRAFT,
-          draft_id: `draft-demo-${String(regenerateCount.current + 1).padStart(3, '0')}`,
-          ai_output: {
-            ...DEMO_DRAFT.ai_output,
-            subject: 'Quick note about the Junior Backend Developer opening',
-            body: DEMO_DRAFT.ai_output.body.replace(
-              'wanted to reach out directly',
-              'wanted to introduce myself'
-            )
-          }
-        }
+        throw new Error('Cannot regenerate without campaign, opportunity and recipient contact method IDs.')
       }
       applyDraft(next)
       setStatusMessage('New draft generated. Please review the warnings again.')
@@ -374,7 +322,7 @@ export function DraftEditor({
 
       {error && (
         <div style={{ marginBottom: 'var(--space-4)' }}>
-          <ErrorBanner message={error} onRetry={runRegenerate} />
+          <ErrorBanner message={error} />
         </div>
       )}
 
@@ -533,12 +481,13 @@ export function DraftEditor({
 
           {/* Actions */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginTop: 'var(--space-4)' }}>
-            <Button onClick={handleSave} disabled={!canSave}>
-              Save Edits
+            <Button onClick={handleSave} disabled={!canSave || isSaving || isRegenerating}>
+              {isSaving ? 'Saving...' : 'Save Edits'}
             </Button>
-            <Button variant="secondary" onClick={handleRegenerateClick} disabled={isRegenerating}>
+            <Button variant="secondary" onClick={handleRegenerateClick} disabled={isRegenerating || isSaving}>
               Regenerate Draft
             </Button>
+            {isSaving && <Spinner size={18} />}
             {isRegenerating && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
                 <Spinner size={18} /> Generating a new draft...

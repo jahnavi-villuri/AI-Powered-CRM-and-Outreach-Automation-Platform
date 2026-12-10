@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Returns [{ type: 'same' | 'add' | 'del', text }] describing how to turn
  * `before` into `after`, computed on words (whitespace is kept as tokens so
  * the rendered text keeps its original line breaks).

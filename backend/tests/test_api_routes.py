@@ -1,8 +1,14 @@
 """API route tests for authentication, campaigns, approvals and guardrails."""
 
 import hashlib
+<<<<<<< HEAD
+import hmac
+import pytest
+from uuid import UUID
+=======
 
 import pytest
+>>>>>>> upstream/main
 
 
 ADMIN = {
@@ -171,6 +177,35 @@ def test_list_campaigns_success(client, authenticated_user, monkeypatch):
     assert response.json() == [campaign]
 
 
+<<<<<<< HEAD
+def test_generate_campaign_draft_success(client, authenticated_user, monkeypatch):
+    from backend.app.repositories import drafts_repo
+
+    authenticated_user(CAMPAIGN_MANAGER)
+    campaign_id = "00000000-0000-4000-8000-000000000010"
+    opportunity_id = "00000000-0000-4000-8000-000000000011"
+    contact_method_id = "00000000-0000-4000-8000-000000000012"
+    generated = {
+        "draft_id": "00000000-0000-4000-8000-000000000013",
+        "campaign_id": campaign_id,
+        "opportunity_id": opportunity_id,
+        "recipient_contact_method_id": contact_method_id,
+        "model": "server-template",
+        "prompt_version": "draft-template-v1",
+        "input_refs": {},
+        "ai_output": {"subject": "Regarding your open role", "body": "Hello"},
+        "edited_subject": None,
+        "edited_body": None,
+        "status": "generated",
+    }
+    monkeypatch.setattr(drafts_repo, "create_draft", lambda **kwargs: generated)
+
+    response = client.post(
+        f"/api/v1/campaigns/{campaign_id}/drafts",
+        json={
+            "opportunity_id": opportunity_id,
+            "recipient_contact_method_id": contact_method_id,
+=======
 def test_generate_campaign_draft_success(client, authenticated_user):
     authenticated_user(CAMPAIGN_MANAGER)
 
@@ -179,15 +214,92 @@ def test_generate_campaign_draft_success(client, authenticated_user):
         json={
             "opportunity_id": "opportunity-test",
             "recipient_contact_method_id": "contact-test",
+>>>>>>> upstream/main
         },
     )
 
     assert response.status_code == 200
     body = response.json()
+<<<<<<< HEAD
+    assert body["campaign_id"] == campaign_id
+    assert body["draft_id"] == generated["draft_id"]
+    assert body["model"] == "server-template"
+
+
+
+def test_get_draft_success(client, authenticated_user, monkeypatch):
+    from backend.app.repositories import drafts_repo
+
+    authenticated_user(CAMPAIGN_MANAGER)
+    draft_id = "00000000-0000-4000-8000-000000000013"
+    draft = {
+        "draft_id": draft_id,
+        "campaign_id": "00000000-0000-4000-8000-000000000010",
+        "opportunity_id": "00000000-0000-4000-8000-000000000011",
+        "recipient_contact_method_id": "00000000-0000-4000-8000-000000000012",
+        "model": "server-template",
+        "prompt_version": "draft-template-v1",
+        "input_refs": {},
+        "ai_output": {"subject": "Original", "body": "Original body"},
+        "edited_subject": None,
+        "edited_body": None,
+        "status": "generated",
+    }
+    monkeypatch.setattr(drafts_repo, "get_draft", lambda _draft_id: draft)
+
+    response = client.get(f"/api/v1/drafts/{draft_id}")
+
+    assert response.status_code == 200
+    assert response.json()["draft_id"] == draft_id
+    assert response.json()["ai_output"]["subject"] == "Original"
+
+
+def test_update_draft_persists_edits(client, authenticated_user, monkeypatch):
+    from backend.app.repositories import drafts_repo
+
+    authenticated_user(CAMPAIGN_MANAGER)
+    draft_id = "00000000-0000-4000-8000-000000000013"
+    updated = {
+        "draft_id": draft_id,
+        "ai_output": {"subject": "Original", "body": "Original body"},
+        "edited_subject": "Updated subject",
+        "edited_body": "Updated body",
+        "status": "needs_review",
+    }
+    calls = {}
+
+    def fake_update(**kwargs):
+        calls.update(kwargs)
+        return updated
+
+    monkeypatch.setattr(drafts_repo, "update_draft", fake_update)
+    response = client.patch(
+        f"/api/v1/drafts/{draft_id}",
+        json={"subject": "Updated subject", "body": "Updated body"},
+    )
+
+    assert response.status_code == 200
+    assert calls == {"draft_id": UUID(draft_id), "subject": "Updated subject", "body": "Updated body"}
+    assert response.json()["edited_subject"] == "Updated subject"
+
+
+def test_update_draft_rejects_empty_content(client, authenticated_user):
+    authenticated_user(CAMPAIGN_MANAGER)
+    draft_id = "00000000-0000-4000-8000-000000000013"
+
+    response = client.patch(
+        f"/api/v1/drafts/{draft_id}",
+        json={"subject": "   ", "body": "Body"},
+    )
+
+    assert response.status_code == 422
+
+=======
     assert body["campaign_id"] == "campaign-test"
     assert body["draft_id"]
 
 
+>>>>>>> upstream/main
 def test_generate_draft_missing_fields_returns_422(client, authenticated_user):
     authenticated_user(ADMIN)
 
@@ -462,3 +574,142 @@ def test_provider_callback_requires_signature(client):
     response = client.post("/api/v1/callbacks", json={})
 
     assert response.status_code == 401
+<<<<<<< HEAD
+
+    
+def test_provider_callback_accepts_valid_signature(
+    client, monkeypatch
+):
+    from types import SimpleNamespace
+    import hmac
+    import hashlib
+
+    secret = "test-webhook-secret"
+    raw_body = b'{"provider_event_id":"event-123"}'
+
+    signature = hmac.new(
+        secret.encode("utf-8"),
+        raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    monkeypatch.setattr(
+        "backend.app.api.v1.webhooks.get_settings",
+        lambda: SimpleNamespace(
+            PROVIDER_WEBHOOK_SECRET=secret
+        ),
+    )
+
+    response = client.post(
+        "/api/v1/callbacks",
+        content=raw_body,
+        headers={
+            "Content-Type": "application/json",
+            "X-Provider-Signature": signature,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["event_id"] == "event-123"
+
+
+def test_provider_callback_accepts_sha256_prefixed_signature(
+    client, monkeypatch
+):
+    import hashlib
+    import hmac
+    from types import SimpleNamespace
+
+    secret = "test-webhook-secret"
+    raw_body = b'{"provider_event_id":"event-123"}'
+
+    signature = hmac.new(
+        secret.encode("utf-8"),
+        raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    monkeypatch.setattr(
+        "backend.app.api.v1.webhooks.get_settings",
+        lambda: SimpleNamespace(
+            PROVIDER_WEBHOOK_SECRET=secret
+        ),
+    )
+
+    response = client.post(
+        "/api/v1/callbacks",
+        content=raw_body,
+        headers={
+            "Content-Type": "application/json",
+            "X-Provider-Signature": f"sha256={signature}",
+        },
+    )
+
+    assert response.status_code == 200
+
+def test_provider_callback_rejects_missing_signature(
+    client, monkeypatch
+):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        "backend.app.api.v1.webhooks.get_settings",
+        lambda: SimpleNamespace(
+            PROVIDER_WEBHOOK_SECRET="test-webhook-secret"
+        ),
+    )
+
+    response = client.post(
+        "/api/v1/callbacks",
+        json={"provider_event_id": "event-123"},
+    )
+
+    assert response.status_code == 401
+
+def test_provider_callback_rejects_invalid_signature(
+    client, monkeypatch
+):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        "backend.app.api.v1.webhooks.get_settings",
+        lambda: SimpleNamespace(
+            PROVIDER_WEBHOOK_SECRET="test-webhook-secret"
+        ),
+    )
+
+    response = client.post(
+        "/api/v1/callbacks",
+        json={"provider_event_id": "event-123"},
+        headers={
+            "X-Provider-Signature": "invalid-signature"
+        },
+    )
+
+    assert response.status_code == 401
+
+
+def test_provider_callback_fails_when_secret_missing(
+    client, monkeypatch
+):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        "backend.app.api.v1.webhooks.get_settings",
+        lambda: SimpleNamespace(
+            PROVIDER_WEBHOOK_SECRET=None
+        ),
+    )
+
+    response = client.post(
+        "/api/v1/callbacks",
+        json={"provider_event_id": "event-123"},
+        headers={
+            "X-Provider-Signature": "some-signature"
+        },
+    )
+
+    assert response.status_code == 500
+
+=======
+>>>>>>> upstream/main
