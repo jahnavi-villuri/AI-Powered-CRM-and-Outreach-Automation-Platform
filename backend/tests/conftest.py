@@ -61,7 +61,6 @@ def client():
         yield test_client
 
 
-<<<<<<< HEAD
 # --------------------------------------------------
 # Authentication fixture
 # --------------------------------------------------
@@ -119,40 +118,6 @@ def isolated_api_state():
 
     error_center.SAMPLE_ERRORS[:] = original_errors
     suppression.SUPPRESSION_LIST[:] = original_suppressions
-=======
-@pytest.fixture
-def authenticated_user():
-    """Override the current user dependency for role-based API tests."""
-    from backend.app.core.security import get_current_user
-
-    previous_override = app.dependency_overrides.get(get_current_user)
-    had_previous_override = get_current_user in app.dependency_overrides
-
-    def set_user(user):
-        app.dependency_overrides[get_current_user] = lambda: user
-
-    try:
-        yield set_user
-    finally:
-        if had_previous_override:
-            app.dependency_overrides[get_current_user] = previous_override
-        else:
-            app.dependency_overrides.pop(get_current_user, None)
-
-
-@pytest.fixture
-def isolated_api_state():
-    """Restore mutable API sample data after each test."""
-    import copy
-    from backend.app.api.v1.error_center import SAMPLE_ERRORS
-
-    original_errors = copy.deepcopy(SAMPLE_ERRORS)
-
-    try:
-        yield
-    finally:
-        SAMPLE_ERRORS[:] = original_errors
-<<<<<<< HEAD
 
 
 @pytest.fixture
@@ -173,6 +138,3 @@ def empty_test_database():
         "suppressions": {},
         "events": {},
     }
-=======
->>>>>>> upstream/main
->>>>>>> e1279965cbbae6c3e5f93179007520dba1870c9e
