@@ -1,7 +1,8 @@
 import React from 'react'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { DraftEditor, diffWords } from './DraftEditor'
+import { DraftEditor } from './DraftEditor'
+import { diffWords } from './draftDiff'
 
 const draft = {
   draft_id: 'draft-test-01',

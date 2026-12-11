@@ -404,3 +404,21 @@ Colors, score bands, and radii are defined in `src/styles/tokens.css`:
 - The **Confirm & Deduct Credits** button is disabled, with a clear `role="alert"` reason, when the estimated cost exceeds the remaining daily or monthly budget, when no records are selected, or when the provider is unsupported. The same guard is repeated inside the click handler.
 - The component makes no API calls itself. The parent should start enrichment only from `onConfirm`; Escape, the X button, the backdrop and Cancel only call `onClose`.
 - Props: `isOpen`, `onClose`, `onConfirm`, `provider`, `selectedRecords` or `selectedCount`, `estimatedCredits`, `remainingDailyCredits`, `remainingMonthlyCredits`.
+
+### FE-28: Automation Error Center Page
+- **File**: `src/pages/ErrorCenter/index.jsx` (tests in `ErrorCenter.test.jsx`).
+- Table of automation errors with Workflow, Job ID, Correlation ID, Failed Step, Error Category, Retry Count, Next Retry At, Owner, plus a Status badge. Filterable by error category and by status (`open`, `retrying`, `resolved`).
+- A slide-over panel (Escape, the X button and the backdrop close it) shows the redacted stack trace, payload snapshot, AI-suggested root cause and a resolution notes input.
+- **Replay Job** is disabled for send timeouts and provider rejections (`send_timeout`, `provider_rejection`, `permanent_provider_rejection`), for other categories the playbook marks as not replayable, when the backend sets `replay_eligible: false`, while a job is already `retrying`, when it is `resolved`, and for roles without `replay_errors`. The reason is shown under the button.
+- Uses `GET /error_center`, `POST /error_center/{id}/replay` and `PATCH /error_center/{id}` (Save note, Mark resolved, Reopen; shown from `resolution_notes`). Visible to `developer` and `admin` only. Shows sample data, with a visible notice and no console output, when `VITE_USE_MOCKS=true` or the backend is unavailable (network error, HTTP 404, 501, 502, 503 or 504). Other errors such as 401 or 403 are not hidden and show an error banner. Simultaneous loads share one request. If the server cannot save, the page says so and keeps the text. Sample data mode keeps changes in memory only.
+- **Known gaps**: `/error_center` and the `PATCH` endpoint are not in `contracts/openapi.yaml` or the backend yet; the API has no stack-trace field (the page shows `redacted_message`); no server-side filtering.
+
+### FE-30: Admin Users and Roles Management
+- **File**: `src/pages/Admin/Users.jsx`
+- **Route**: `/admin` (wired in `App.jsx`)
+- Admin-only: any other role sees a "403 - No Access" page (uses `can(role, 'manage_users')` from `utils/roles.js`).
+- Table of team members with name, email, role dropdown (`admin`, `researcher`, `campaign_manager`, `developer`), status badge and an active/inactive switch.
+- "Create User" opens a modal form. It validates a required name, a valid email and a unique email.
+- An admin cannot deactivate their own account: their switch is disabled, with a tooltip.
+- Loads the list from `GET /users`, creates users with `POST /users` and changes role / active status with `PATCH /users/{id}`, all through `src/api/users.js`. With `VITE_USE_MOCKS=true`, or when the list endpoint is unavailable (network error, HTTP 404/501/502/503/504), it shows sample data from `src/mocks/sampleUsers.js` with a banner and changes stay local. With a real backend, every error (401/403/409/500) is shown. `/users` is not in `contracts/openapi.yaml` yet, so the required contract is documented at the top of `src/api/users.js`.
+- Props: `currentUser` (falls back to `auth_user` in localStorage).

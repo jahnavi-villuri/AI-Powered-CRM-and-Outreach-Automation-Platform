@@ -187,11 +187,6 @@ export async function listLeads({
  * @param {string} id
  * @returns {Promise<Object>}
 
-/**
- * Retrieve complete details for a specific lead (FE-11).
- *
- * @param {string} id
- * @returns {Promise<Object>}
  */
 export async function getLeadById(id) {
   if (USE_MOCKS) {
@@ -211,4 +206,59 @@ export async function getLeadById(id) {
     }
     throw err
   }
+}
+function getAuthenticatedUserId() {
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const userStr = localStorage.getItem('auth_user')
+      if (userStr) {
+        const user = JSON.parse(userStr)
+        if (user?.id) return user.id
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return null
+}
+
+export async function claimLead(id, userId = null) {
+  const effectiveUserId = userId || getAuthenticatedUserId()
+
+  if (USE_MOCKS) {
+    if (!effectiveUserId) {
+      throw {
+        status: 401,
+        code: 'UNAUTHORIZED',
+        message: 'User authentication information is unavailable. Please log in again.',
+      }
+    }
+
+    const lead =
+      MOCK_DATASET.find((l) => l.id === id) ||
+      MOCK_LEADS.find((l) => l.id === id)
+
+    if (!lead) {
+      throw { status: 404, code: 'NOT_FOUND', message: `Lead '${id}' not found` }
+    }
+
+    if (lead.assigned_to) {
+      throw {
+        status: 409,
+        code: 'CONFLICT',
+        message: 'Lead has already been claimed by another team member',
+      }
+    }
+
+    lead.assigned_to = effectiveUserId
+
+    return { ...lead }
+  }
+
+  const body = userId ? { user_id: userId } : {}
+
+  return apiClient(`/leads/${id}/claim`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
 }
