@@ -6,8 +6,9 @@
         "rule": {
           "interval": [
             {
-              "field": "hours",
-              "hoursInterval": 24
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 2
             }
           ]
         }
@@ -16,36 +17,181 @@
       "name": "Daily Schedule Trigger",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.1,
-      "position": [250, 300]
+      "position": [200, 300]
     },
     {
       "parameters": {
-        "command": "python -m automation.scrapers.runner --source internshala"
+        "operation": "executeQuery",
+        "query": "SELECT id, name, base_url, status FROM sources WHERE is_enabled = TRUE AND status = 'healthy' ORDER BY id;",
+        "options": {}
       },
-      "id": "node_exec_internshala",
-      "name": "Execute Internshala Scraper",
+      "id": "node_fetch_sources",
+      "name": "Fetch Enabled Sources",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [440, 300],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "crm_postgres_credentials",
+          "name": "CRM PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond_source_id_present",
+              "leftValue": "={{ $json.id ?? '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node_check_sources",
+      "name": "Check Sources Exist",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "node_iterate_sources",
+      "name": "Iterate Enabled Sources",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [920, 280]
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "={{ \"python -m automation.scrapers.runner --source \" + String($json.id || \"\").replace(/[^a-zA-Z0-9_-]/g, \"\") }}"
+      },
+      "id": "node_exec_scraper",
+      "name": "Execute Scraper Runner",
       "type": "n8n-nodes-base.executeCommand",
       "typeVersion": 1,
-      "position": [480, 300]
+      "position": [1180, 280],
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const MAX_BATCH_SIZE = 200;\nconst sourceItems = $('Iterate Enabled Sources').all();\nconst sourceId = sourceItems.length > 0 ? sourceItems[0].json?.id : undefined;\n\nif (!sourceId || typeof sourceId !== 'string') {\n  throw new Error('Missing source_id from Iterate Enabled Sources');\n}\n\nconst inputItems = $input.all();\nif (!inputItems || inputItems.length === 0) {\n  return [{ json: { source_id: sourceId, has_items: false, items: [] } }];\n}\n\nconst runnerResult = inputItems[0].json || {};\n\nif (typeof runnerResult.exitCode === 'number' && runnerResult.exitCode !== 0) {\n  throw new Error(runnerResult.stderr || `Scraper runner exited with code ${runnerResult.exitCode}`);\n}\n\nconst rawStdout = typeof runnerResult.stdout === 'string' ? runnerResult.stdout.trim() : '';\nlet items = [];\n\nif (rawStdout.length > 0) {\n  let parsed;\n  try {\n    parsed = JSON.parse(rawStdout);\n  } catch (err) {\n    throw new Error(`Malformed JSON output from scraper '${sourceId}': ${err.message}`);\n  }\n\n  if (Array.isArray(parsed)) {\n    items = parsed;\n  } else if (parsed && typeof parsed === 'object' && Array.isArray(parsed.items)) {\n    items = parsed.items;\n  } else {\n    throw new Error(\n      `Unexpected payload shape from scraper '${sourceId}': expected JSON array or { items: [...] }`\n    );\n  }\n}\n\nif (items.length === 0) {\n  return [{ json: { source_id: sourceId, has_items: false, items: [] } }];\n}\n\nconst batches = [];\nfor (let i = 0; i < items.length; i += MAX_BATCH_SIZE) {\n  batches.push({\n    json: {\n      source_id: sourceId,\n      has_items: true,\n      batch_index: Math.floor(i / MAX_BATCH_SIZE),\n      items: items.slice(i, i + MAX_BATCH_SIZE),\n    },\n  });\n}\n\nreturn batches;"
+      },
+      "id": "node_validate_chunk",
+      "name": "Validate and Chunk Batch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1440, 220],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond_has_items",
+              "leftValue": "={{ $json.has_items }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node_check_has_items",
+      "name": "Check Batch Has Items",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1700, 160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
         "url": "http://backend:8000/api/v1/webhooks/scraper-ingest",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
-        "method": "POST"
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ source_id: $json.source_id, items: $json.items }) }}",
+        "options": {
+          "timeout": 30000
+        }
       },
       "id": "node_post_ingest",
-      "name": "Post to Ingest Webhook",
+      "name": "POST to Scraper Ingest",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.1,
-      "position": [720, 300],
+      "position": [1960, 120],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "scraper_ingest_credentials",
           "name": "Scraper Ingest Secret"
         }
       }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const sourceItems = $('Iterate Enabled Sources').all();\nconst fallbackSourceId = sourceItems.length > 0 && sourceItems[0].json?.id\n  ? sourceItems[0].json.id\n  : 'unknown';\n\nconst errorItems = $input.all();\nif (!errorItems || errorItems.length === 0) {\n  return [];\n}\n\nreturn errorItems.map((item, idx) => {\n  const data = item.json || {};\n  const sourceId = data.source_id || fallbackSourceId;\n  const rawMsg = data.error?.message || data.stderr || data.message || 'Unknown source processing error';\n  const redacted = String(rawMsg)\n    .replace(/(Bearer\\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED_SECRET]')\n    .replace(/((?:password|secret|token|api_key|x-scraper-secret)\\s*[:=]\\s*)[^\\s,;\"']+/gi, '$1[REDACTED_SECRET]')\n    .replace(/(postgresql:\\/\\/[^:]+:)[^@]+(@)/gi, '$1[REDACTED_SECRET]$2');\n\n  const failedStep = data.error?.node?.name || data.failed_step || 'daily_discovery_source_step';\n  const lowerMsg = redacted.toLowerCase();\n  let category = 'temporary_network';\n  let replayEligible = true;\n\n  if (lowerMsg.includes('429') || lowerMsg.includes('rate limit')) {\n    category = 'rate_limit';\n  } else if (\n    lowerMsg.includes('malformed') ||\n    lowerMsg.includes('unexpected payload') ||\n    lowerMsg.includes('422') ||\n    lowerMsg.includes('400')\n  ) {\n    category = 'invalid_input';\n    replayEligible = false;\n  } else if (lowerMsg.includes('401') || lowerMsg.includes('403') || lowerMsg.includes('secret')) {\n    category = 'expired_credential';\n  } else if (lowerMsg.includes('selector')) {\n    category = 'source_layout_changed';\n    replayEligible = false;\n  }\n\n  const execId = typeof $execution !== 'undefined' && $execution?.id ? String($execution.id) : 'manual';\n\n  return {\n    json: {\n      workflow: 'daily_discovery',\n      job_id: execId,\n      correlation_id: `corr_${execId}_${sourceId}_${idx}`,\n      failed_step: failedStep,\n      category,\n      redacted_message: redacted.slice(0, 1000),\n      retry_count: 0,\n      owner: 'automation',\n      replay_eligible: replayEligible,\n      payload_snapshot: {\n        source_id: sourceId,\n      },\n    },\n  };\n});"
+      },
+      "id": "node_format_error",
+      "name": "Format Isolated Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1700, 440]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/api/v1/guardrails/error-webhook",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "node_report_error",
+      "name": "Report Error to Error Center",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1960, 440],
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -53,18 +199,136 @@
       "main": [
         [
           {
-            "node": "Execute Internshala Scraper",
+            "node": "Fetch Enabled Sources",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Execute Internshala Scraper": {
+    "Fetch Enabled Sources": {
       "main": [
         [
           {
-            "node": "Post to Ingest Webhook",
+            "node": "Check Sources Exist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Sources Exist": {
+      "main": [
+        [
+          {
+            "node": "Iterate Enabled Sources",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Iterate Enabled Sources": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Execute Scraper Runner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Scraper Runner": {
+      "main": [
+        [
+          {
+            "node": "Validate and Chunk Batch",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Isolated Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and Chunk Batch": {
+      "main": [
+        [
+          {
+            "node": "Check Batch Has Items",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Isolated Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Batch Has Items": {
+      "main": [
+        [
+          {
+            "node": "POST to Scraper Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Iterate Enabled Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST to Scraper Ingest": {
+      "main": [
+        [
+          {
+            "node": "Iterate Enabled Sources",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Isolated Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Isolated Error": {
+      "main": [
+        [
+          {
+            "node": "Report Error to Error Center",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report Error to Error Center": {
+      "main": [
+        [
+          {
+            "node": "Iterate Enabled Sources",
             "type": "main",
             "index": 0
           }
@@ -73,6 +337,7 @@
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "REPLACE_WITH_GLOBAL_ERROR_WORKFLOW_ID"
   }
 }
