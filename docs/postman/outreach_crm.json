@@ -1,0 +1,330 @@
+{
+  "info": {
+    "name": "Outreach CRM API Collection",
+    "description": "Postman collection for testing the AI-Powered CRM and Outreach Automation Platform API. Includes all operations defined in contracts/openapi.yaml.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000/api/v1"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "lead_id",
+      "value": "replace-with-lead-id"
+    },
+    {
+      "key": "campaign_id",
+      "value": "replace-with-campaign-id"
+    },
+    {
+      "key": "draft_id",
+      "value": "replace-with-draft-id"
+    },
+    {
+      "key": "scraper_secret",
+      "value": "replace-with-scraper-secret"
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Service Health Check",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "User Login",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"user@example.com\",\n  \"password\": \"your-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/auth/login"
+          }
+        },
+        {
+          "name": "Get Current User",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/auth/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Leads",
+      "item": [
+        {
+          "name": "List Leads",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/leads?page=1&page_size=25",
+              "host": ["{{base_url}}"],
+              "path": ["leads"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "25"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Lead by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/leads/{{lead_id}}"
+          }
+        },
+        {
+          "name": "Claim or Assign Lead",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": \"replace-with-user-id\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/leads/{{lead_id}}/claim"
+          }
+        },
+        {
+          "name": "Verify Lead Contact",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/leads/{{lead_id}}/verify"
+          }
+        },
+        {
+          "name": "Enrich Lead Contact",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"contactout\",\n  \"confirmed_credits\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/leads/{{lead_id}}/enrich"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Campaigns and Drafts",
+      "item": [
+        {
+          "name": "List Campaigns",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/campaigns"
+          }
+        },
+        {
+          "name": "Generate AI Email Draft",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opportunity_id\": \"replace-with-opportunity-id\",\n  \"recipient_contact_method_id\": \"replace-with-contact-method-id\",\n  \"tone\": \"hr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/campaigns/{{campaign_id}}/drafts"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Approvals and Dispatch",
+      "item": [
+        {
+          "name": "Approve or Reject Draft",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"draft_id\": \"{{draft_id}}\",\n  \"approved\": true,\n  \"edited_subject\": \"Example subject\",\n  \"edited_body\": \"Example outreach message\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/approvals"
+          }
+        },
+        {
+          "name": "Send Approved Message",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"draft_id\": \"{{draft_id}}\",\n  \"idempotency_key\": \"unique-request-001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/dispatch/send"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Suppression",
+      "item": [
+        {
+          "name": "List Suppression Entries",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/suppression"
+          }
+        },
+        {
+          "name": "Add Suppression Entry",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": \"unwanted@example.com\",\n  \"kind\": \"email\",\n  \"reason\": \"User requested unsubscribe\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/suppression"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Webhooks",
+      "item": [
+        {
+          "name": "Scraper Ingestion Webhook",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Scraper-Secret",
+                "value": "{{scraper_secret}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source_id\": \"example-source\",\n  \"items\": [\n    {\n      \"company_name\": \"Example Company\",\n      \"title\": \"Data Analyst Intern\",\n      \"description\": \"Example internship opportunity\",\n      \"experience_text\": \"0-1 years\",\n      \"salary_text\": \"As per company policy\",\n      \"location\": \"Mumbai\",\n      \"opportunity_type\": \"internship\",\n      \"source_identifier\": \"example-001\",\n      \"source_url\": \"https://example.com/opportunity\",\n      \"published_at\": \"2026-12-09\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/webhooks/scraper-ingest"
+          }
+        }
+      ]
+    }
+  ]
+}
+

@@ -149,6 +149,26 @@ pytest backend/tests
 - Redacts sensitive information, including email addresses, phone numbers, and authentication tokens, before persistence.
 - Uses the caller's database transaction; the service does not commit or roll back independently.
 - **Tests:** Run `python -m pytest backend/tests -v`.
+---
+
+## 6. Database Seeding
+
+The project provides demo data through SQL seed files stored in:
+
+`database/seeds/`
+
+Current seed file:
+- `001_demo.sql` – Inserts demo users, roles, sources, organizations, contacts, opportunities, campaigns, and sample records.
+
+### Running Database Seeds
+
+1. Configure the `DATABASE_URL` environment variable with your PostgreSQL connection string.
+2. Open a terminal from the project root directory.
+3. Run the following command:
+
+```bash
+python database/run_migrations.py --seed
+
 
 ## Lead List API: Pagination, Filtering & Sorting (BE-30)
 
