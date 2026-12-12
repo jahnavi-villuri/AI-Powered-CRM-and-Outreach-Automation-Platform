@@ -1,4 +1,5 @@
 {
+  "id": "globalErrorTrap01",
   "name": "Global Error Trap Workflow",
   "nodes": [
     {
@@ -7,46 +8,125 @@
       "name": "Error Trigger",
       "type": "n8n-nodes-base.errorTrigger",
       "typeVersion": 1,
-      "position": [250, 300]
+      "position": [
+        250,
+        300
+      ]
     },
     {
       "parameters": {
-        "url": "http://backend:8000/api/v1/guardrails/error-webhook",
-        "method": "POST",
-        "bodyParametersUi": {
-          "parameter": [
+        "assignments": {
+          "assignments": [
             {
+              "id": "asg_1",
               "name": "workflow",
-              "value": "={{ $json.workflow.name }}"
+              "value": "={{ $json.workflow.name }}",
+              "type": "string"
             },
             {
+              "id": "asg_2",
               "name": "job_id",
-              "value": "={{ $json.execution.id }}"
+              "value": "={{ String($json.execution.id) }}",
+              "type": "string"
             },
             {
+              "id": "asg_3",
+              "name": "correlation_id",
+              "value": "={{ 'corr_' + $json.execution.id }}",
+              "type": "string"
+            },
+            {
+              "id": "asg_4",
               "name": "failed_step",
-              "value": "={{ $json.execution.lastNodeExecuted }}"
+              "value": "={{ $json.execution.lastNodeExecuted || 'unknown' }}",
+              "type": "string"
             },
             {
+              "id": "asg_5",
               "name": "category",
-              "value": "temporary_network"
+              "value": "={{ (() => { const m = String($json.execution.error.message || '').toLowerCase(); const w = String($json.workflow.name || '').toLowerCase(); if (w.includes('dispatch') && /timeout|timed out|etimedout|econnreset|\\b50[234]\\b/.test(m)) return 'send_timeout'; if (/\\b429\\b/.test(m)) return 'rate_limit'; if (/\\b40[13]\\b/.test(m)) return 'expired_credential'; return 'temporary_network'; })() }}",
+              "type": "string"
             },
             {
+              "id": "asg_6",
               "name": "redacted_message",
-              "value": "={{ $json.execution.error.message }}"
+              "value": "={{ String($json.execution.error.message || 'unknown error').replace(/Bearer\\s+\\S+/gi, 'Bearer [REDACTED]').replace(/[\\w.+-]+@[\\w-]+\\.[\\w.-]+/g, '[email]').slice(0, 500) }}",
+              "type": "string"
+            },
+            {
+              "id": "asg_7",
+              "name": "retry_count",
+              "value": 0,
+              "type": "number"
+            },
+            {
+              "id": "asg_8",
+              "name": "owner",
+              "value": "automation",
+              "type": "string"
+            },
+            {
+              "id": "asg_9",
+              "name": "replay_eligible",
+              "value": "={{ !String($json.workflow.name || '').toLowerCase().includes('dispatch') }}",
+              "type": "boolean"
             }
           ]
+        },
+        "options": {}
+      },
+      "id": "node_build_payload",
+      "name": "Build Error Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/api/v1/guardrails/error-webhook",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 15000
         }
       },
       "id": "node_post_error_center",
       "name": "Post to Error Center",
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1,
-      "position": [520, 300]
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "error_webhook_credentials",
+          "name": "Error Webhook Secret"
+        }
+      }
     }
   ],
   "connections": {
     "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Build Error Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error Payload": {
       "main": [
         [
           {
