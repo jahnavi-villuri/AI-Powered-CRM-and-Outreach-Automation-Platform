@@ -2,12 +2,15 @@
 Error Center and Guardrail Webhook Router.
 """
 
+import logging
 from datetime import datetime, timezone
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from backend.app.core.security import require_roles
+from backend.app.repositories import error_center_repo
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Error Center & Guardrails"])
 
 
@@ -61,22 +64,90 @@ def record_automation_error(payload: ErrorWebhookPayload):
 
 
 @router.get("/error_center")
-def list_errors(current_user: dict = Depends(require_roles(["admin", "developer"]))):
+def list_errors(
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    category: Optional[str] = Query(default=None),
+    workflow: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    current_user: dict = Depends(require_roles(["admin", "developer"])),
+):
     """Lists recent system and automation errors."""
-    return SAMPLE_ERRORS
+    try:
+        return error_center_repo.list_errors(
+            status=status_filter,
+            category=category,
+            workflow=workflow,
+            limit=limit,
+            offset=offset,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    except Exception as exc:
+        logger.exception("Failed to list error center records")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve error center records.",
+        ) from exc
 
 
 @router.post("/error_center/{id}/replay")
-def replay_error(id: str, current_user: dict = Depends(require_roles(["admin", "developer"]))):
-    """Triggers retry of a failed job if replay eligible."""
-    for err in SAMPLE_ERRORS:
-        if err["id"] == id:
-            if not err["replay_eligible"]:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="This error category is not eligible for automated replay. Manual reconciliation required."
-                )
-            err["status"] = "retrying"
-            return {"status": "replay_queued", "error_id": id}
+def replay_error(
+    id: str,
+    current_user: dict = Depends(require_roles(["admin", "developer"])),
+):
+    """Transitions an eligible open error record to retrying."""
+    try:
+        result = error_center_repo.replay_error(id)
+    except Exception as exc:
+        logger.exception(
+            "Failed to process replay request for error_id=%s",
+            id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to process error replay request.",
+        ) from exc
 
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Error record not found")
+    outcome = result.get("outcome")
+    if outcome == "not_found":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Error record not found",
+        )
+    if outcome == "ineligible":
+        detail = (
+            "This error category is not eligible for automated replay. "
+            "Manual reconciliation required."
+            if result.get("reason") == "replay_ineligible"
+            else "This error record is not in an open state "
+            "and cannot be replayed."
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=detail,
+        )
+    if outcome == "accepted":
+        error_record = result.get("error") or {}
+        return {
+            "status": error_record.get("status", "retrying"),
+            "outcome": "accepted",
+            "error_id": error_record.get("id", id),
+            "message": (
+                "Error status transitioned to retrying. No replay dispatcher "
+                "is currently configured to execute the job."
+            ),
+        }
+
+    logger.error(
+        "Unexpected replay_error outcome %r for error_id=%s",
+        outcome,
+        id,
+    )
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Failed to process error replay request.",
+    )
