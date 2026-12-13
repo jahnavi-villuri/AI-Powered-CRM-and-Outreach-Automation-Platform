@@ -11,7 +11,9 @@ What this endpoint does, in order:
   4. Stores the event in message_events ONCE per provider_event_id
      (a duplicate is ignored and returns status "duplicate").
   5. On a hard bounce or an unsubscribe, adds the recipient to
-     suppression_entries and cancels any still-queued messages to them.
+     suppression_entries and cancels any still-queued messages to them
+     (BE-50). A reply does not suppress the recipient, but it also
+     cancels any still-queued follow-ups to them (BE-50).
 
 Signature format (the provider and this code must agree on it):
     signature = hex( HMAC_SHA256( PROVIDER_WEBHOOK_SECRET,
@@ -36,6 +38,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from backend.app.core.config import get_settings
 from backend.app.core.db import transaction
+from backend.app.services import followup_service
 
 logger = logging.getLogger(__name__)
 
@@ -278,6 +281,7 @@ def provider_callbacks(raw_body: bytes = Depends(verified_callback_body)):
             }
 
         # 3. Hard bounce / unsubscribe -> suppress the recipient.
+        #    Reply -> no suppression, but still cancel pending follow-ups.
         suppressed = False
         cancelled = 0
         if should_suppress(event):
@@ -292,14 +296,18 @@ def provider_callbacks(raw_body: bytes = Depends(verified_callback_body)):
                     (email, _suppression_reason(event), source),
                 )
                 suppressed = True
-                # Contract: cancel pending follow-ups for this recipient.
-                cur.execute(
-                    """UPDATE outreach_messages
-                       SET status = 'cancelled'
-                       WHERE LOWER(recipient) = %s AND status = 'queued'""",
-                    (email,),
+                # BE-50: cancel pending follow-ups for this recipient.
+                reason = "unsubscribed" if event.event_type == "unsubscribe" else "bounced"
+                cancelled = followup_service.cancel_pending_followups(
+                    reason=reason, recipient=email, connection=conn,
                 )
-                cancelled = cur.rowcount
+        elif event.event_type == "replied":
+            email = (message["recipient"] or event.recipient or "").strip().lower()
+            if email:
+                # BE-50: a reply means the conversation is now human-to-human.
+                cancelled = followup_service.cancel_pending_followups(
+                    reason="replied", recipient=email, connection=conn,
+                )
 
     logger.info(
         "Provider callback stored: event=%s type=%s suppressed=%s cancelled=%s",

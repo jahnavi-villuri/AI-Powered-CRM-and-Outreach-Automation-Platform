@@ -12,7 +12,6 @@ from fastapi import (
     Depends,
     Header,
     HTTPException,
-    Request,
     status,
 )
 from psycopg.rows import dict_row
@@ -428,69 +427,4 @@ def scraper_ingest(payload: ScraperIngestPayload):
             errors,
             key=lambda error: error["index"],
         ),
-    }
-
-
-@router.post("/callbacks")
-async def provider_callbacks(
-    request: Request,
-    payload: dict,
-    x_provider_signature: Optional[str] = Header(
-        None,
-        alias="X-Provider-Signature",
-    ),
-):
-    """
-    Handles provider callbacks (delivered, reply, bounce, unsubscribe).
-
-    Verifies HMAC-SHA256 against the exact raw request body.
-    Accepts hexadecimal signatures and sha256= prefixed signatures.
-    """
-
-    # 1. Reject missing signatures.
-    if not x_provider_signature:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing provider signature",
-        )
-
-    # 2. Get configured webhook secret.
-    secret = get_settings().PROVIDER_WEBHOOK_SECRET
-
-    if not secret:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Provider webhook secret is not configured",
-        )
-
-    # 3. Read exact raw request body.
-    raw_body = await request.body()
-
-    # 4. Generate expected HMAC-SHA256 signature.
-    expected_signature = hmac.new(
-        secret.encode("utf-8"),
-        raw_body,
-        digestmod="sha256",
-    ).hexdigest()
-
-    # 5. Remove optional sha256= prefix.
-    received_signature = x_provider_signature.strip()
-
-    if received_signature.startswith("sha256="):
-        received_signature = received_signature[len("sha256="):]
-
-    # 6. Compare signatures securely.
-    if not hmac.compare_digest(
-        expected_signature,
-        received_signature,
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid provider signature",
-        )
-
-    # 7. Accept verified callback.
-    return {
-        "status": "received",
-        "event_id": payload.get("provider_event_id"),
     }

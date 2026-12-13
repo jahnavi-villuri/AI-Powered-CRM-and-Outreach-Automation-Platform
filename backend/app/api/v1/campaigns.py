@@ -12,6 +12,7 @@ from typing_extensions import TypedDict
 from backend.app.core.errors import ConflictError, ResourceNotFoundError
 from backend.app.core.security import require_roles
 from backend.app.repositories import campaigns_repo, drafts_repo
+from backend.app.services import followup_service
 
 router = APIRouter(prefix="/campaigns", tags=["Campaigns & Drafts"])
 
@@ -113,6 +114,13 @@ def update_campaign(
     campaign = campaigns_repo.update_campaign(id, **payload)
     if campaign is None:
         raise ResourceNotFoundError("Campaign", str(id))
+
+    if campaign["status"] == "paused":
+        # BE-50: pausing a campaign cancels its still-queued follow-ups.
+        followup_service.cancel_pending_followups(
+            reason="campaign_paused", campaign_id=id,
+        )
+
     return campaign
 
 
