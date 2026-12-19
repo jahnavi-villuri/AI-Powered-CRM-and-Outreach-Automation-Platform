@@ -1,5 +1,5 @@
 {
-  "name": "BE-53 - Global Error Trap",
+  "name": "Global Error Trap Workflow",
   "nodes": [
     {
       "parameters": {},
@@ -21,39 +21,121 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        500,
+        470,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "be53-workflow",
+              "name": "workflow",
+              "value": "={{ $json.workflow }}",
+              "type": "string"
+            },
+            {
+              "id": "be53-job-id",
+              "name": "job_id",
+              "value": "={{ $json.job_id }}",
+              "type": "string"
+            },
+            {
+              "id": "be53-correlation-id",
+              "name": "correlation_id",
+              "value": "={{ $json.correlation_id }}",
+              "type": "string"
+            },
+            {
+              "id": "be53-failed-step",
+              "name": "failed_step",
+              "value": "={{ $json.failed_step }}",
+              "type": "string"
+            },
+            {
+              "id": "be53-category",
+              "name": "category",
+              "value": "={{ $json.category }}",
+              "type": "string"
+            },
+            {
+              "id": "be53-redacted-message",
+              "name": "redacted_message",
+              "value": "={{ $json.redacted_message }}",
+              "type": "string"
+            },
+            {
+              "id": "be53-retry-count",
+              "name": "retry_count",
+              "value": "={{ $json.retry_count }}",
+              "type": "number"
+            },
+            {
+              "id": "be53-next-retry-at",
+              "name": "next_retry_at",
+              "value": "={{ $json.next_retry_at }}",
+              "type": "string"
+            },
+            {
+              "id": "be53-owner",
+              "name": "owner",
+              "value": "={{ $json.owner }}",
+              "type": "string"
+            },
+            {
+              "id": "be53-replay-eligible",
+              "name": "replay_eligible",
+              "value": "={{ $json.replay_eligible }}",
+              "type": "boolean"
+            },
+            {
+              "id": "be53-payload-snapshot",
+              "name": "payload_snapshot",
+              "value": "={{ $json.payload_snapshot }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "be53-contract-payload",
+      "name": "Build Error Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        630,
         300
       ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "http://REPLACE-WITH-BACKEND-HOST:8000/api/v1/guardrails/error-webhook",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Content-Type",
-              "value": "application/json"
-            }
-          ]
-        },
+        "url": "http://backend:8000/api/v1/guardrails/error-webhook",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ $json }}",
+        "jsonBody": "={{ JSON.stringify($json) }}",
         "options": {
-          "timeout": 10000
+          "timeout": 15000
         }
       },
       "id": "be53-post-be52",
-      "name": "POST Error to BE-52",
+      "name": "Post to Error Center",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
         760,
         300
       ],
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "error_webhook_credentials",
+          "name": "Error Webhook Secret"
+        }
+      }
     }
   ],
   "connections": {
@@ -72,7 +154,18 @@
       "main": [
         [
           {
-            "node": "POST Error to BE-52",
+            "node": "Build Error Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error Payload": {
+      "main": [
+        [
+          {
+            "node": "Post to Error Center",
             "type": "main",
             "index": 0
           }
@@ -94,5 +187,6 @@
     {
       "name": "automation"
     }
-  ]
+  ],
+  "id": "globalErrorTrap01"
 }
