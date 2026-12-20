@@ -103,18 +103,62 @@ def authenticated_user(client):
 # --------------------------------------------------
 
 @pytest.fixture
-def isolated_api_state():
+def isolated_api_state(monkeypatch):
     """
     Restore mutable API state after each test
     to prevent test data from leaking between tests.
     """
 
     from backend.app.api.v1 import error_center, suppression
+    from backend.app.repositories import error_center_repo
 
     original_errors = deepcopy(error_center.SAMPLE_ERRORS)
     original_suppressions = deepcopy(suppression.SUPPRESSION_LIST)
+
+    def fake_list_errors(status=None, category=None, workflow=None, limit=50, offset=0):
+        rows = list(error_center.SAMPLE_ERRORS)
+        if status is not None:
+            rows = [row for row in rows if row.get("status") == status]
+        if category is not None:
+            rows = [row for row in rows if row.get("category") == category]
+        if workflow is not None:
+            rows = [row for row in rows if row.get("workflow") == workflow]
+        return deepcopy(rows[offset:offset + limit])
+
+    def fake_replay_error(error_id):
+        for error in error_center.SAMPLE_ERRORS:
+            if error["id"] == error_id:
+                if not error.get("replay_eligible", True):
+                    return {"outcome": "ineligible", "reason": "replay_ineligible"}
+                if error.get("status") != "open":
+                    return {"outcome": "ineligible", "reason": "invalid_status"}
+                error["status"] = "retrying"
+                return {"outcome": "accepted", "error": deepcopy(error)}
+        return {"outcome": "not_found", "reason": "missing", "error": None}
+
+    monkeypatch.setattr(error_center_repo, "list_errors", fake_list_errors)
+    monkeypatch.setattr(error_center_repo, "replay_error", fake_replay_error)
 
     yield
 
     error_center.SAMPLE_ERRORS[:] = original_errors
     suppression.SUPPRESSION_LIST[:] = original_suppressions
+
+@pytest.fixture
+def empty_test_database():
+    """
+    Provides an empty, isolated in-memory database for module unit tests.
+
+    The backend suite uses repository and service fakes instead of requiring a
+    live PostgreSQL server.  This fixture makes that isolation explicit and
+    prevents tests from accidentally depending on persistent state.
+    """
+    return {
+        "opportunities": {},
+        "leads": {},
+        "contacts": {},
+        "campaigns": {},
+        "outreach_messages": {},
+        "suppressions": {},
+        "events": {},
+    }

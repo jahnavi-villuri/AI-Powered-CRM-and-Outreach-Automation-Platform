@@ -276,7 +276,6 @@ def test_update_draft_rejects_empty_content(client, authenticated_user):
 
     assert response.status_code == 422
 
-
 def test_generate_draft_missing_fields_returns_422(client, authenticated_user):
     authenticated_user(ADMIN)
 
@@ -476,7 +475,7 @@ def test_replay_eligible_error(client, authenticated_user, isolated_api_state):
     response = client.post("/api/v1/error_center/err_001/replay")
 
     assert response.status_code == 200
-    assert response.json()["status"] == "replay_queued"
+    assert response.json()["status"] == "retrying"
 
 
 def test_replay_missing_error_returns_404(
@@ -534,7 +533,9 @@ def test_replay_error_forbidden_for_researcher(client, authenticated_user):
     assert response.status_code == 403
 
 
-def test_admin_can_list_errors(client, authenticated_user):
+def test_admin_can_list_errors(
+    client, authenticated_user, isolated_api_state
+):
     authenticated_user(ADMIN)
 
     response = client.get("/api/v1/error_center")

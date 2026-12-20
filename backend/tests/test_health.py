@@ -2,8 +2,11 @@
 Unit tests covering Health check and middleware functionality (BE-01).
 """
 
+from contextlib import contextmanager
+
 from fastapi.testclient import TestClient
 
+from backend.app.api.v1 import health
 from backend.app.main import app
 
 
@@ -17,7 +20,40 @@ def test_health_endpoint(client):
     assert "x-correlation-id" in response.headers
 
 
-def test_system_health_endpoint(client):
+def test_system_health_endpoint(client, monkeypatch):
+    class FakeCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query):
+            return None
+
+        def fetchone(self):
+            return {
+                "jobs_running": 0,
+                "jobs_completed": 0,
+                "jobs_failed": 0,
+                "jobs_retrying": 0,
+                "daily_credits_used": 0,
+                "monthly_credits_used": 0,
+                "active_sources": 0,
+                "quarantined_sources": 0,
+                "errors_24h": 0,
+            }
+
+    class FakeConnection:
+        def cursor(self, row_factory=None):
+            return FakeCursor()
+
+    @contextmanager
+    def fake_get_conn():
+        yield FakeConnection()
+
+    monkeypatch.setattr(health, "get_conn", fake_get_conn)
+
     response = client.get("/api/v1/system/health")
     assert response.status_code == 200
     data = response.json()

@@ -44,7 +44,13 @@ def test_get_patch_and_delete(client):
     assert response.status_code == 200
     assert response.json() == ITEM
     updated = {**ITEM, "status": "paused"}
-    with patch.object(campaigns_repo, "update_campaign", return_value=updated) as update:
+    with (
+        patch.object(campaigns_repo, "update_campaign", return_value=updated) as update,
+        patch(
+            "backend.app.api.v1.campaigns.followup_service.cancel_pending_followups",
+            return_value=0,
+        ),
+    ):
         response = client.patch(path, json={"status": "paused"}, headers=auth())
     assert response.status_code == 200
     assert response.json() == updated

@@ -151,6 +151,18 @@ def test_signature_made_with_wrong_secret_is_401(client, db):
     assert r.status_code == 401
 
 
+def test_missing_webhook_secret_is_500(client, db, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        callbacks,
+        "get_settings",
+        lambda: SimpleNamespace(PROVIDER_WEBHOOK_SECRET=None),
+    )
+
+    assert post(client, event()).status_code == 500
+
+
 def test_tampered_body_is_401(client, db):
     ts = str(int(time.time()))
     signed = json.dumps(event()).encode()
