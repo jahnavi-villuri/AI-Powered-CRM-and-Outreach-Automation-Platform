@@ -1,15 +1,27 @@
 {
-  "id": "globalErrorTrap01",
   "name": "Global Error Trap Workflow",
   "nodes": [
     {
       "parameters": {},
-      "id": "node_error_trigger",
+      "id": "be53-error-trigger",
       "name": "Error Trigger",
       "type": "n8n-nodes-base.errorTrigger",
       "typeVersion": 1,
       "position": [
-        250,
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const event = $input.first()?.json ?? {};\nconst execution = event.execution ?? {};\nconst workflow = event.workflow ?? {};\nconst error = execution.error ?? event.error ?? {};\n\nconst SECRET_KEY = /(password|passwd|secret|token|authorization|api[_-]?key|cookie|credential|private[_-]?key|access[_-]?key|client[_-]?secret)/i;\nconst EMAIL_KEY = /^(email|e_mail|recipient_email)$/i;\nconst EMAIL_RE = /\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b/gi;\nconst SECRET_TEXT_RE = /\\b(password|passwd|secret|token|authorization|api[_-]?key|cookie|credential|private[_-]?key|access[_-]?key|client[_-]?secret)(\\s*[=:]\\s*)(?:\"[^\"]*\"|'[^']*'|[^\\s,;}]+)/gi;\n\nfunction redactText(value) {\n  if (typeof value !== 'string') return value;\n  return value\n    .replace(EMAIL_RE, '[REDACTED_EMAIL]')\n    .replace(/\\bBearer\\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')\n    .replace(/\\b(AKIA|ASIA)[A-Z0-9]{16}\\b/g, '[REDACTED_ACCESS_KEY]')\n    .replace(/\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\b/g, '[REDACTED_JWT]')\n    .replace(/([?&](?:access_token|api_key|token|key|secret|password)=)[^&#\\s]*/gi, '$1[REDACTED]')\n    .replace(SECRET_TEXT_RE, '$1$2[REDACTED]');\n}\n\nfunction redact(value, key = '') {\n  if (SECRET_KEY.test(key)) return '[REDACTED]';\n  if (EMAIL_KEY.test(key)) return '[REDACTED_EMAIL]';\n  if (Array.isArray(value)) return value.map(item => redact(item));\n  if (value && typeof value === 'object') {\n    const safe = {};\n    for (const [childKey, childValue] of Object.entries(value)) {\n      safe[childKey] = redact(childValue, childKey);\n    }\n    return safe;\n  }\n  return typeof value === 'string' ? redactText(value) : value;\n}\n\nfunction classify(message, nodeName) {\n  const text = `${message ?? ''} ${nodeName ?? ''}`.toLowerCase();\n  if (/send.?timeout|timeout.*send|timed out.*send/.test(text)) return 'send_timeout';\n  if (/permanent.*reject|provider.*reject|\\b550\\b|\\b554\\b/.test(text)) return 'permanent_provider_rejection';\n  if (/\\b429\\b|rate.?limit|too many requests/.test(text)) return 'rate_limit';\n  if (/expired.?credential|invalid.?token|token expired|unauthorized|\\b401\\b/.test(text)) return 'expired_credential';\n  if (/credit.?exhaust|insufficient.?credit|quota exceeded|billing limit/.test(text)) return 'credit_exhaustion';\n  if (/source.?layout|selector.*not found|layout changed|element.*not found/.test(text)) return 'source_layout_changed';\n  if (/invalid.?input|validation error|bad request|\\b400\\b/.test(text)) return 'invalid_input';\n  if (/ai.?output|invalid json|schema validation|malformed model output/.test(text)) return 'ai_output_invalid';\n  return 'temporary_network';\n}\n\nconst failedNode = execution.lastNodeExecuted\n  ?? error.node?.name\n  ?? event.lastNodeExecuted\n  ?? event.error?.node?.name\n  ?? 'Unknown';\n\nconst rawMessage = error.message ?? event.message ?? 'Unknown execution error';\nconst category = classify(rawMessage, failedNode);\nconst runData = execution.data?.resultData?.runData ?? {};\nconst rawInput = runData[failedNode]?.[0]?.data?.main ?? null;\n\nconst safeInput = rawInput === null\n  ? { unavailable: true, reason: 'Input data was not included in the Error Trigger event' }\n  : redact(rawInput);\n\nconst executionId = execution.id ?? event.executionId ?? event.id ?? 'unknown';\nconst workflowName = workflow.name ?? event.workflowName ?? 'Unknown workflow';\nconst workflowId = workflow.id ?? event.workflowId ?? null;\nconst safeMessage = redactText(String(rawMessage));\nconst safeStack = redactText(error.stack ?? null);\n\nreturn [{\n  json: {\n    workflow: String(workflowName),\n    job_id: String(executionId),\n    correlation_id: String(event.correlationId ?? `${workflowId ?? 'n8n'}:${executionId}`),\n    failed_step: String(failedNode),\n    category,\n    redacted_message: safeMessage,\n    retry_count: 0,\n    next_retry_at: null,\n    owner: 'automation',\n    replay_eligible: !['send_timeout', 'permanent_provider_rejection'].includes(category),\n    payload_snapshot: {\n      source: 'n8n',\n      event_type: 'workflow.execution.failed',\n      execution_id: String(executionId),\n      workflow_id: workflowId === null ? null : String(workflowId),\n      workflow_name: String(workflowName),\n      execution_url: execution.url ?? null,\n      mode: execution.mode ?? null,\n      occurred_at: new Date().toISOString(),\n      redacted_input: safeInput,\n      redacted_stack: safeStack\n    }\n  }\n}];"
+      },
+      "id": "be53-build-payload",
+      "name": "Build Safe BE-52 Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        470,
         300
       ]
     },
@@ -18,69 +30,81 @@
         "assignments": {
           "assignments": [
             {
-              "id": "asg_1",
+              "id": "be53-workflow",
               "name": "workflow",
-              "value": "={{ $json.workflow.name }}",
+              "value": "={{ $json.workflow }}",
               "type": "string"
             },
             {
-              "id": "asg_2",
+              "id": "be53-job-id",
               "name": "job_id",
-              "value": "={{ String($json.execution.id) }}",
+              "value": "={{ $json.job_id }}",
               "type": "string"
             },
             {
-              "id": "asg_3",
+              "id": "be53-correlation-id",
               "name": "correlation_id",
-              "value": "={{ 'corr_' + $json.execution.id }}",
+              "value": "={{ $json.correlation_id }}",
               "type": "string"
             },
             {
-              "id": "asg_4",
+              "id": "be53-failed-step",
               "name": "failed_step",
-              "value": "={{ $json.execution.lastNodeExecuted || 'unknown' }}",
+              "value": "={{ $json.failed_step }}",
               "type": "string"
             },
             {
-              "id": "asg_5",
+              "id": "be53-category",
               "name": "category",
-              "value": "={{ (() => { const m = String($json.execution.error.message || '').toLowerCase(); const w = String($json.workflow.name || '').toLowerCase(); if (w.includes('dispatch') && /timeout|timed out|etimedout|econnreset|\\b50[234]\\b/.test(m)) return 'send_timeout'; if (/\\b429\\b/.test(m)) return 'rate_limit'; if (/\\b40[13]\\b/.test(m)) return 'expired_credential'; return 'temporary_network'; })() }}",
+              "value": "={{ $json.category }}",
               "type": "string"
             },
             {
-              "id": "asg_6",
+              "id": "be53-redacted-message",
               "name": "redacted_message",
-              "value": "={{ String($json.execution.error.message || 'unknown error').replace(/Bearer\\s+\\S+/gi, 'Bearer [REDACTED]').replace(/[\\w.+-]+@[\\w-]+\\.[\\w.-]+/g, '[email]').slice(0, 500) }}",
+              "value": "={{ $json.redacted_message }}",
               "type": "string"
             },
             {
-              "id": "asg_7",
+              "id": "be53-retry-count",
               "name": "retry_count",
-              "value": 0,
+              "value": "={{ $json.retry_count }}",
               "type": "number"
             },
             {
-              "id": "asg_8",
-              "name": "owner",
-              "value": "automation",
+              "id": "be53-next-retry-at",
+              "name": "next_retry_at",
+              "value": "={{ $json.next_retry_at }}",
               "type": "string"
             },
             {
-              "id": "asg_9",
+              "id": "be53-owner",
+              "name": "owner",
+              "value": "={{ $json.owner }}",
+              "type": "string"
+            },
+            {
+              "id": "be53-replay-eligible",
               "name": "replay_eligible",
-              "value": "={{ !String($json.workflow.name || '').toLowerCase().includes('dispatch') }}",
+              "value": "={{ $json.replay_eligible }}",
               "type": "boolean"
+            },
+            {
+              "id": "be53-payload-snapshot",
+              "name": "payload_snapshot",
+              "value": "={{ $json.payload_snapshot }}",
+              "type": "object"
             }
           ]
         },
         "options": {}
       },
-      "id": "node_build_payload",
+      "id": "be53-contract-payload",
       "name": "Build Error Payload",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        480,
+        630,
         300
       ]
     },
@@ -97,15 +121,15 @@
           "timeout": 15000
         }
       },
-      "id": "node_post_error_center",
+      "id": "be53-post-be52",
       "name": "Post to Error Center",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        720,
+        760,
         300
       ],
-      "retryOnFail": false,
+      "onError": "continueRegularOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "error_webhook_credentials",
@@ -116,6 +140,17 @@
   ],
   "connections": {
     "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Build Safe BE-52 Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Safe BE-52 Payload": {
       "main": [
         [
           {
@@ -138,7 +173,20 @@
       ]
     }
   },
+  "active": false,
   "settings": {
-    "executionOrder": "v1"
-  }
+    "executionOrder": "v1",
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "BE-53"
+    },
+    {
+      "name": "automation"
+    }
+  ],
+  "id": "globalErrorTrap01"
 }

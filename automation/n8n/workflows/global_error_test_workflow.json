@@ -1,0 +1,55 @@
+{
+  "name": "BE-53 - Error Trap Test Harness",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "be53-error-test",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "be53-webhook-trigger",
+      "name": "Start BE-53 Test",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "be53-error-test-webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const testPayload = {\n  execution_test: 'BE-53',\n  safe_field: 'test input',\n  email: 'private.person@example.com',\n  api_key: 'do-not-send-this-secret',\n  authorization: 'Bearer fake-test-token'\n};\n\nthrow new Error(\n  'BE-53 deliberate test failure. Test payload: ' +\n  JSON.stringify(testPayload)\n);"
+      },
+      "id": "be53-deliberate-failure",
+      "name": "Deliberate Failing Test Node",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Start BE-53 Test": {
+      "main": [
+        [
+          {
+            "node": "Deliberate Failing Test Node",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true
+  },
+  "pinData": {}
+}
